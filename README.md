@@ -8,7 +8,13 @@ Uploaded files are held only in a temporary folder of the local R session and ar
 
 ## 1. One-time setup (once per computer)
 
-Install R (https://cran.r-project.org/), then run in R or RStudio:
+Extract the entire project and double-click the launcher for your system (see section 2). Keep `start_viewer.R`, `app.R`, `queries/` and `www/` together with the launchers.
+
+- If R cannot start, the launcher shows the official [Windows](https://cran.r-project.org/bin/windows/base/) or [macOS](https://cran.r-project.org/bin/macosx/) download page. Install R and reopen the launcher.
+- If a required package cannot load or lacks a key function, the launcher lists the affected packages and prints an installation command. Run it in the R console using the version shown by the launcher, then reopen the launcher.
+- When checks pass, the viewer opens in your browser. The checks run locally without downloading or installing anything.
+
+For manual setup, install R and run the following in R or RStudio.
 
 ```r
 install.packages(c("shiny", "DT", "haven", "dplyr", "tibble"))
@@ -32,10 +38,10 @@ After that, double-clicking works normally.
 
 **RStudio:** open `app.R` and click **Run App** at the top right.
 
-**Terminal:**
+**Terminal:** Run this command from the project folder to use the same checks.
 
 ```bash
-Rscript -e 'shiny::runApp(".", launch.browser = TRUE)'
+Rscript start_viewer.R
 ```
 
 To quit, close the browser tab, then close the command / Terminal window.

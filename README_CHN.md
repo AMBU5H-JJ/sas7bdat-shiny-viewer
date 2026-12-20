@@ -8,7 +8,13 @@
 
 ## 1. 首次安装（每台电脑一次）
 
-先安装 R（https://cran.r-project.org/），再在 R 或 RStudio 中运行：
+请先完整解压项目，保留启动脚本及同一目录下的 `start_viewer.R`、`app.R`、`queries/` 和 `www/`。直接双击对应系统的启动脚本即可检查环境（见第 2 节）。
+
+- 如果无法启动 R，窗口会显示 [Windows](https://cran.r-project.org/bin/windows/base/) 或 [macOS](https://cran.r-project.org/bin/macosx/) 的 R 官方下载地址。安装 R 后重新双击启动脚本。
+- 如果某个包无法加载或缺少必要函数，窗口会列出相关包，并给出一条安装命令。请使用窗口显示的 R 版本，在 R 或 RStudio 的控制台中运行该命令，完成后重新双击启动脚本。
+- 检查通过后，浏览器会自动打开查看器。检查全程在本地完成，不会自动下载或安装任何软件。
+
+如需手动配置，请先安装 R，然后在 R 或 RStudio 中运行以下命令。
 
 ```r
 install.packages(c("shiny", "DT", "haven", "dplyr", "tibble"))
@@ -31,10 +37,10 @@ chmod +x start_viewer_mac.command
 
 **RStudio**：打开 `app.R`，点右上角 **Run App**。
 
-**终端**：
+**终端**：在项目目录中运行以下命令，也会执行上述检查。
 
 ```bash
-Rscript -e 'shiny::runApp(".", launch.browser = TRUE)'
+Rscript start_viewer.R
 ```
 
 退出：关闭浏览器页面，再关闭命令行 / 终端窗口。
