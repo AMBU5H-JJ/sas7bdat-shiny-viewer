@@ -10,7 +10,7 @@
 #           mechanism, and R removes the copies when the session ends.)
 # Purpose : Let PIs and collaborators browse and check cleaned SAS datasets:
 #           variable labels, value-label mapping, filtered data preview, and a
-#           codebook. No statistical analysis is done here.
+#           codebook. Optional checks suggest questions for source verification.
 # =============================================================================
 
 
@@ -122,12 +122,20 @@ build_header_names <- function(df_raw, col_names, display_mode) {
 format_count <- function(n) format(n, big.mark = ",", scientific = FALSE)
 
 
+source("queries/inference.R", local = TRUE)
+source("queries/detection.R", local = TRUE)
+source("queries/engine.R", local = TRUE)
+source("queries/ui.R", local = TRUE)
+
+
 ## 3. User interface -----------------------------------------------------------
 ui <- fluidPage(
   # The empty state and read errors are shown through validate(); grey text
   # instead of Shiny's default red so they do not look like a crash
   tags$style(".shiny-output-error-validation { color: #555; font-size: 1.05em; }"),
 
+  tags$head(tags$link(rel = "stylesheet", href = "queries.css"),
+            tags$script(src = "queries.js")),
   titlePanel("SAS Dataset Viewer (read-only)"),
 
   sidebarLayout(
@@ -164,15 +172,17 @@ ui <- fluidPage(
       width = 9,
       textOutput("file_info"),
       br(),
-      tabsetPanel(
+      tabsetPanel(id = "tabs",
         tabPanel("Data preview",
                  br(),
                  textOutput("row_count"),
-                 br(),
+                 checkboxInput("dq_highlight", "Highlight Potential Issues"),
+                 conditionalPanel("input.dq_highlight", textOutput("dq_preview_status")),
                  DTOutput("preview_table")),
         tabPanel("Codebook",
                  br(),
-                 DTOutput("codebook_table"))
+                 DTOutput("codebook_table")),
+        query_tab()
       )
     )
   )
@@ -194,7 +204,7 @@ server <- function(input, output, session) {
 
     df <- tryCatch(
       read_sas(data_path, catalog_file = catalog_path,
-               encoding = file_encoding, catalog_encoding = file_encoding),
+               encoding = file_encoding),
       error = function(e) e
     )
 
@@ -243,7 +253,7 @@ server <- function(input, output, session) {
       # "both" shows [1] Male. "default" shows the label where one exists and keeps
       # undefined codes as they are. "labels" is not used because it turns
       # undefined codes into NA, which would hide data problems
-      df <- as_factor(df, levels = input$display_mode, only_labelled = TRUE)
+      df <- mutate(df, across(where(is.labelled), ~ as_factor(.x, levels = input$display_mode)))
     }
 
     # SAS TIME values are read as hms, which DT's column filter does not support;
@@ -259,6 +269,8 @@ server <- function(input, output, session) {
     if (length(chosen_cols) > 0) df <- select(df, all_of(chosen_cols))
     df
   })
+
+  query_server(input, output, session, raw_data, preview_data)
 
   ## 4.4 Status line -----------------------------------------------------------
   output$file_info <- renderText({
@@ -296,7 +308,9 @@ server <- function(input, output, session) {
     df <- preview_data()
     datatable(
       df,
-      colnames  = build_header_names(raw_data(), names(df), input$display_mode),
+      callback = JS(sprintf("window.bindQueryPreview(table, [%s]);",
+                            paste(match(names(df), names(raw_data())), collapse = ","))),
+      colnames  = unname(build_header_names(raw_data(), names(df), input$display_mode)),
       rownames  = FALSE,
       filter    = "top",   # dropdowns for categorical columns, range sliders for numbers/dates, text search for characters
       selection = "none",
