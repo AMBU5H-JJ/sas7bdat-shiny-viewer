@@ -9,6 +9,9 @@ query_tab <- function() {
     p("Flags suggest questions for source verification. They do not establish errors."),
     tags$details(class = "dq-settings",
       tags$summary("Detection settings"),
+      checkboxInput("dq_check_duplicates", "Check for exact duplicate rows across all original columns",
+                    value = TRUE, width = "100%"),
+      helpText("Hidden columns and variables excluded below still count for whole-row matching."),
       p("Changing a type restores its recommended checks. Select individual methods or exclude a variable below."),
       DTOutput("dq_plan"),
       checkboxGroupInput("dq_enabled", "Enabled methods across all variables",
@@ -29,6 +32,11 @@ query_tab <- function() {
     actionButton("dq_run", "Run Checks", class = "btn-primary"),
     textOutput("dq_status", inline = TRUE),
     uiOutput("dq_summary"),
+    conditionalPanel("output.dq_has_duplicates",
+      h4("Exact duplicate rows"),
+      helpText("All original values match within each group. Each occurrence is listed, including the first. Select a row to locate it in Data preview."),
+      DTOutput("dq_duplicates")
+    ),
     conditionalPanel("output.dq_has_hits",
       div(class = "dq-grid",
           selectInput("dq_variable", "Variable", choices = c("All variables" = "0"), selectize = FALSE),
@@ -90,7 +98,7 @@ query_server <- function(input, output, session, raw_data, preview_data) {
   overrides <- reactiveVal(list())
   profile <- reactive(profile_variables(raw_data()))
   configuration <- reactive(list(settings = read_settings(input), enabled = input$dq_enabled,
-                                 overrides = overrides()))
+                                 duplicates = isTRUE(input$dq_check_duplicates), overrides = overrides()))
   stale <- reactive(!is.null(result()) && !identical(result()$config, configuration()))
 
   observeEvent(list(input$data_file, input$catalog_file, input$encoding), {
@@ -120,6 +128,7 @@ query_server <- function(input, output, session, raw_data, preview_data) {
     for (key in c("candidates", "factors")) {
       updateTextInput(session, paste0("dq_", key), value = paste(query_defaults[[key]], collapse = ", "))
     }
+    updateCheckboxInput(session, "dq_check_duplicates", value = TRUE)
     updateCheckboxGroupInput(session, "dq_enabled", selected = names(query_methods))
   })
 
@@ -137,7 +146,8 @@ query_server <- function(input, output, session, raw_data, preview_data) {
       for (key in names(config$overrides)) plan[[as.integer(key)]] <- config$overrides[[key]]
       run_queries(df, plan, config$settings, config$enabled,
                   function(j, n) if (j == n || j %% max(1, floor(n / 100)) == 0)
-                    setProgress((j - 1) / n, detail = sprintf("%d of %d", j, n)))
+                    setProgress((j - 1) / n, detail = sprintf("%d of %d", j, n)),
+                  check_duplicates = config$duplicates)
     })
     findings$config <- config
     result(findings)
@@ -151,6 +161,8 @@ query_server <- function(input, output, session, raw_data, preview_data) {
     if (is.null(input$data_file)) "Load a dataset to run checks."
     else if (is.null(result())) "No checks run for this dataset."
     else if (stale()) "Settings changed. Run Checks again to refresh these results."
+    else if (NROW(result()$duplicates)) "Checks complete. Exact duplicate rows found."
+    else if (!result()$checked && !is.null(result()$duplicates)) "No duplicate rows. No variable checks ran."
     else if (!result()$checked) "No variables checked. Review settings and skipped checks."
     else if (!nrow(result()$cells)) "Checks complete. No cells flagged."
     else "Checks complete."
@@ -158,6 +170,7 @@ query_server <- function(input, output, session, raw_data, preview_data) {
   output$dq_preview_status <- renderText({
     if (is.null(result())) "Run Checks in Data Queries to see flags."
     else if (stale()) "Showing previous results. Rerun checks in Data Queries."
+    else if (NROW(result()$duplicates)) "The double-page icon marks exact duplicate rows."
     else if (!result()$checked) "No variables checked."
     else if (!nrow(result()$cells)) "No cells flagged."
   })
@@ -165,19 +178,31 @@ query_server <- function(input, output, session, raw_data, preview_data) {
   output$dq_summary <- renderUI({
     r <- req(result())
     df <- raw_data()
+    copies <- r$duplicates
     counts <- c("Observations" = nrow(df), "Variables" = ncol(df), "Variables checked" = r$checked,
                 "Variables flagged" = length(unique(r$cells$column)),
-                "Observations flagged" = length(unique(r$cells$row)), "Cells flagged" = nrow(r$cells),
-                "Reasons" = r$reasons)
+                "Observations flagged" = length(union(r$cells$row, copies$row)), "Cells flagged" = nrow(r$cells),
+                "Reasons" = r$reasons + NROW(copies))
+    if (!is.null(copies)) {
+      counts <- c(counts, "Duplicate groups" = length(unique(copies$group)),
+                  "Rows in duplicate groups" = nrow(copies))
+    }
     div(class = "dq-counts", lapply(names(counts), function(k) div(strong(format_count(counts[k])), k)))
   })
   output$dq_has_hits <- reactive(!is.null(result()) && nrow(result()$cells) > 0)
+  output$dq_has_duplicates <- reactive(NROW(result()$duplicates) > 0)
   output$dq_has_skips <- reactive(!is.null(result()$skipped))
-  for (key in c("dq_has_hits", "dq_has_skips")) outputOptions(output, key, suspendWhenHidden = FALSE)
+  for (key in c("dq_has_hits", "dq_has_duplicates", "dq_has_skips")) outputOptions(output, key, suspendWhenHidden = FALSE)
   output$dq_skips <- renderDT({
     datatable(req(result()$skipped), rownames = FALSE, selection = "none",
               colnames = c("Variable", "Method", "Explanation"))
   })
+
+  output$dq_duplicates <- renderDT({
+    datatable(req(result()$duplicates), rownames = FALSE, selection = "single",
+              colnames = c("Group", "Original row", "Rows in group", "Another matching row"),
+              options = list(pageLength = 5, lengthMenu = c(5, 10, 25), scrollX = TRUE))
+  }, server = TRUE)
 
   filtered_cells <- reactive({
     cells <- req(result())$cells
@@ -193,6 +218,19 @@ query_server <- function(input, output, session, raw_data, preview_data) {
               options = list(scrollX = TRUE, pageLength = 10))
   }, server = TRUE)
 
+  jump_to_preview <- function(row, column = 0L) {
+    updateTabsetPanel(session, "tabs", "Data preview")
+    session$sendCustomMessage("dqJump", list(row = row, column = column))
+  }
+
+  observeEvent(input$dq_duplicates_rows_selected, {
+    i <- input$dq_duplicates_rows_selected
+    copies <- req(result()$duplicates)
+    req(length(i) == 1, i %in% seq_len(nrow(copies)))
+    jump_to_preview(copies$row[i])
+    selectRows(dataTableProxy("dq_duplicates"), NULL)
+  })
+
   observeEvent(input$dq_table_rows_selected, {
     i <- input$dq_table_rows_selected
     cells <- filtered_cells()
@@ -203,8 +241,7 @@ query_server <- function(input, output, session, raw_data, preview_data) {
     if (!name %in% names(preview_data())) {
       updateSelectizeInput(session, "show_cols", selected = c(input$show_cols, name))
     }
-    updateTabsetPanel(session, "tabs", "Data preview")
-    session$sendCustomMessage("dqJump", list(row = row, column = j))
+    jump_to_preview(row, j)
     selectRows(dataTableProxy("dq_table"), NULL)
   })
 
@@ -222,6 +259,15 @@ query_server <- function(input, output, session, raw_data, preview_data) {
         list(row = hits$row[i], column = hits$column[i], name = names(raw_data())[hits$column[i]],
              value = values[i], method = hits$method[i], evidence = hits$evidence[i], reason = hits$reason[i])
       })
+      if (NROW(r$duplicates)) {
+        copies <- r$duplicates
+        flags <- c(flags, lapply(which(copies$row %in% rows), function(i) {
+          list(row = copies$row[i], column = 0L, name = "Exact duplicate row",
+               method = sprintf("Group %d contains %d rows.", copies$group[i], copies$count[i]),
+               evidence = sprintf("All %d original columns match row %d.", ncol(raw_data()), copies$peer[i]),
+               reason = "Check whether repeated records are expected.")
+        }))
+      }
     }
     session$sendCustomMessage("dqFlags", flags)
   })

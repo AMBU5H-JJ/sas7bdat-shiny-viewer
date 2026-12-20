@@ -68,14 +68,20 @@ confirm beforehand that this complies with your institution's data governance an
 
 1. Open **Data Queries** and choose **Run Checks**. Checks use the entire imported dataset, including rows and columns hidden in the preview. They use stored codes even when the preview shows labels.
 2. To review the plan first, expand **Detection settings**. Each variable has an inferred type, a short explanation and recommended methods. Changing the active type restores its recommendations. You can also select methods individually, exclude a variable or disable a method globally. **Advanced thresholds** accepts numeric cutoffs and comma-separated lists. **Reset to Defaults** restores the plan and thresholds. Rerun after edits. Until then, any visible results come from the previous run.
-3. Search, sort or filter by variable and method. Each row represents one original cell and includes all its reasons. Selecting a row opens **Data preview**, reveals a hidden column if necessary and outlines the cell. Preview filters are cleared if they hide the row. Enable **Highlight Potential Issues** to see warning icons. Hover or focus an icon for evidence. Press Escape to dismiss.
+3. In the cell query table, search, sort or filter by variable and method. Each row represents one original cell and includes all its reasons. Selecting a row opens **Data preview**, reveals a hidden column if necessary and outlines the cell. Preview filters are cleared if they hide the row. Enable **Highlight Potential Issues** to see warning icons. Hover or focus an icon for evidence. Press Escape to dismiss.
 4. Compare the number of distinct observations and cells with the total reasons. Methods can overlap and do not provide independent evidence of error. A variable counts as checked if at least one selected method could run. Expand **Checks that could not run** for skipped methods.
 
 For example, if codes 0 and 1 dominate and code 2 occurs once, ask what 2 represents. If a BMI of 265 is extreme and dividing by 10 gives a typical value, ask about units and transcription. The comparison does not establish the correct value.
 
+### Exact duplicate rows
+
+**Run Checks** checks for duplicate rows by default. To turn this off, clear **Check for exact duplicate rows** under **Detection settings** and rerun. Matching compares every imported column, including identifiers, hidden columns and fields excluded from cell checks. Text is case- and whitespace-sensitive, numbers are compared without rounding, and missing values must match in position and type. Distinct SAS missing tags remain distinct when preserved by haven.
+
+If rows 4, 18 and 72 match, **Exact duplicate rows** lists all three in one group. Select any occurrence to locate the whole row in the preview. With highlighting enabled, the overlapping pages icon shows the group size and another matching row. Each occurrence adds one reason and no flagged cells. **Observations flagged** counts each row only once across both tables. Repeats can be intentional. Verify them at the source. No rows are deleted.
+
 ### Methods and provisional defaults
 
-These are adjustable engineering defaults. They have no universal clinical validity. The checks compare values within one column at a time. They exclude missing values, blank strings and non-finite numbers. Numeric checks require 5 finite values by default.
+These are adjustable engineering defaults. They have no universal clinical validity. The following cell checks compare values within one column at a time. They exclude missing values, blank strings and non-finite numbers. Numeric checks require 5 finite values by default.
 
 | Method | Review criterion |
 | --- | --- |
@@ -94,8 +100,8 @@ Inference uses R classes, SAS temporal formats, names, labels, observed frequenc
 
 Checks run locally on request with no external services, telemetry, exports or saved result files. Results stay in the current Shiny session. Changing the dataset, catalog or encoding clears results and variable overrides. Treat tooltips and review tables as sensitive. The usual temporary Shiny upload and server deployment considerations above still apply.
 
-The preview is available before checks. Sorting, filtering, label changes and paging reuse the last run. The app stores flagged cells and evidence and sends preview warnings for the current page only. Many flags or long strings can increase memory use. Large checks can occupy the local R process until completion.
+The preview is available before checks. Sorting, filtering, label changes and paging reuse the last run. The app stores duplicate row indices, flagged cells and evidence and sends preview warnings for the current page only. Many flags or long strings can increase memory use. Large checks can occupy the local R process until completion.
 
-From the repository root, run `Rscript tests/checks.R` and `Rscript tests/benchmark.R` (optionally append a row count). The benchmark measures profiling and checks separately, excluding SAS import and browser rendering. On one Linux run with R 4.5.0, 100,000 synthetic rows × 50 columns took 1.787 s to profile and 1.817 s to check, with 197 MiB peak process memory including R and packages. Actual usage depends on the data and machine.
+From the repository root, run `Rscript tests/checks.R` and `Rscript tests/benchmark.R` (optionally append a row count). The benchmark measures profiling and checks separately, excluding SAS import and browser rendering. On one Linux run with R 4.5.0, 100,000 synthetic rows × 50 columns (1,000 duplicate pairs) took 0.689 s to profile and 1.163 s to check, with 199 MiB peak process memory including R and packages. Actual usage depends on the data and machine.
 
 For the optional browser test, start the app with `Rscript -e 'shiny::runApp(".", port=4932, launch.browser=FALSE)'` and run `python tests/browser.py http://127.0.0.1:4932` in another terminal. This test requires Python Playwright, Chromium and a haven version with `write_sas()` for temporary synthetic fixtures.

@@ -22,8 +22,38 @@ group_findings <- function(records) {
   cells
 }
 
+# Group typed values directly, without rounding, concatenating or using
+# display labels. vctrs (already used by dplyr) groups tagged NAs together,
+# so refine candidate groups by each SAS missing tag before counting.
+duplicate_rows <- function(df) {
+  ids <- vctrs::vec_group_id(df)
+  rows <- which(tabulate(ids)[ids] > 1L)
+  ids <- ids[rows]
+  if (length(rows)) {
+    for (x in df) {
+      if (!is.double(x) || !anyNA(x)) next
+      tag <- haven::na_tag(x[rows])
+      if (any(!is.na(tag))) ids <- vctrs::vec_group_id(data.frame(ids, tag))
+    }
+  }
+
+  keep <- tabulate(ids)[ids] > 1L
+  ids <- ids[keep]
+  groups <- match(ids, unique(ids))
+  # Keep one record per occurrence, including the first. A single peer index
+  # gives each tooltip a concrete match even for very large groups.
+  ord <- order(groups)
+  rows <- rows[keep][ord]
+  groups <- groups[ord]
+  first <- which(!duplicated(groups))[groups]
+  # The first occurrence points to the second. All others point to the first.
+  peer <- rows[first + (seq_along(rows) == first)]
+  data.frame(group = groups, row = rows, count = tabulate(groups)[groups], peer = peer)
+}
+
 run_queries <- function(df, plan = profile_variables(df), settings = query_defaults,
-                        enabled = names(query_methods), progress = function(...) NULL) {
+                        enabled = names(query_methods), progress = function(...) NULL,
+                        check_duplicates = TRUE) {
   checked <- reasons <- 0L
   notes <- vector("list", ncol(df))
   findings <- vector("list", ncol(df))
@@ -67,7 +97,9 @@ run_queries <- function(df, plan = profile_variables(df), settings = query_defau
     findings[[j]] <- group_findings(records)
   }
   cells <- do.call(rbind, c(list(empty_cells()), findings))
-  list(cells = cells, checked = checked, reasons = reasons, skipped = do.call(rbind, notes))
+  duplicates <- if (check_duplicates) duplicate_rows(df)
+  list(cells = cells, checked = checked, reasons = reasons, skipped = do.call(rbind, notes),
+       duplicates = duplicates)
 }
 
 # Retrieve only flagged raw values. Quote character data to expose outer spaces.

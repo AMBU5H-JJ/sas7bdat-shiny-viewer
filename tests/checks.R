@@ -53,4 +53,28 @@ r <- check(strings, "pattern")
 stopifnot(identical(r$cells$row, 3:9), original_values(data.frame(x = strings), r$cells)[3] == '" yes "')
 stopifnot(valid_settings(query_defaults), !valid_settings(modifyList(query_defaults, list(factors = 1))),
           !valid_settings(modifyList(query_defaults, list(z_limit = NA_real_))))
+# Group all copies, independent of row names, hidden columns and cell checks.
+repeated <- clean[c(1:100, 1, 2, 1), ]
+before <- repeated
+r <- run_queries(repeated, enabled = character())
+stopifnot(identical(before, repeated), !nrow(r$cells),
+          identical(r$duplicates$row, c(1L, 101L, 103L, 2L, 102L)),
+          identical(r$duplicates$count, c(3L, 3L, 3L, 2L, 2L)),
+          identical(r$duplicates$peer, c(101L, 1L, 1L, 102L, 2L)),
+          is.null(run_queries(repeated, check_duplicates = FALSE)$duplicates),
+          !nrow(duplicate_rows(clean)), !nrow(duplicate_rows(clean[0, ])),
+          !nrow(duplicate_rows(clean[1, ])))
+# No string concatenation, case folding, whitespace trimming or rounding.
+stopifnot(!nrow(duplicate_rows(data.frame(a = c("a|b", "a"), b = c("c", "b|c")))),
+          !nrow(duplicate_rows(data.frame(x = c("Yes", "yes", "Yes ", " Yes", "", NA)))),
+          !nrow(duplicate_rows(data.frame(x = c(1, 1 + .Machine$double.eps)))),
+          !nrow(duplicate_rows(data.frame(x = haven::labelled(1:2, c(Same = 1, Same = 2))))),
+          !nrow(duplicate_rows(data.frame(x = as.Date("2020-01-01") + 0:1))))
+tags <- haven::tagged_na(c("a", "b", "a"))
+missing <- data.frame(code = c(tags, NA, NA, NaN), text = NA_character_)
+stopifnot(identical(duplicate_rows(missing)$row, c(1L, 3L, 4L, 5L)))
+# A cell flag can coexist with a duplicate row without multiplying the cell count.
+both <- run_queries(data.frame(status = c(rep("Yes", 40), "No", "No")))
+stopifnot(identical(both$cells$row, 41:42), nrow(both$duplicates) == 42,
+          all(both$duplicates$row != both$duplicates$peer))
 cat("Synthetic checks passed\n")

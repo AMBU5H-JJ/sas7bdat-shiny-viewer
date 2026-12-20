@@ -16,8 +16,9 @@
     const reasons = flag.reason.split("\n");
     const sections = flag.method.split("\n").map((name, i) =>
       [name, evidence[i], reasons[i]].join("\n"));
-    tip.textContent = "Variable: " + flag.name + "\nObserved value: " + flag.value +
-      "\n\n" + sections.join("\n\n") + "\n\nVerify against the source if appropriate.";
+    const heading = flag.column === 0 ? "Exact duplicate row · Original row " + flag.row :
+      "Variable: " + flag.name + "\nObserved value: " + flag.value;
+    tip.textContent = heading + "\n\n" + sections.join("\n\n") + "\n\nVerify against the source if appropriate.";
     tip.hidden = false;
     const rect = button.getBoundingClientRect();
     tip.style.left = Math.max(8, Math.min(rect.left, innerWidth - tip.offsetWidth - 8)) + "px";
@@ -32,9 +33,16 @@
     button.className = "dq-warning";
     button.setAttribute("aria-label", "Review " + flag.name + ", original row " + flag.row);
     button.setAttribute("aria-describedby", tip.id);
-    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" width="15" height="15">' +
-      '<path fill="currentColor" d="M10.3 3a2 2 0 0 1 3.4 0l9.1 16a2 2 0 0 1-1.7 3H2.9a2 2 0 0 1-1.7-3Z"/>' +
-      '<path stroke="white" stroke-width="2.3" stroke-linecap="round" d="M12 9v5m0 4v.1"/></svg>';
+    if (flag.column === 0) {
+      button.classList.add("dq-copy");
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16" ' +
+        'fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">' +
+        '<rect x="8" y="8" width="13" height="14" rx="2"/><path d="M5 16H3V2h13v3"/></svg>';
+    } else {
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" width="15" height="15">' +
+        '<path fill="currentColor" d="M10.3 3a2 2 0 0 1 3.4 0l9.1 16a2 2 0 0 1-1.7 3H2.9a2 2 0 0 1-1.7-3Z"/>' +
+        '<path stroke="white" stroke-width="2.3" stroke-linecap="round" d="M12 9v5m0 4v.1"/></svg>';
+    }
     button.onmouseenter = button.onfocus = () => showTip(button, flag);
     button.onmouseleave = button.onblur = hideTip;
     button.onkeydown = event => { if (event.key === "Escape") hideTip(); };
@@ -49,23 +57,30 @@
     const json = preview.ajax.json();
     const body = preview.table().body();
     body.querySelectorAll(".dq-warning").forEach(el => el.remove());
+    body.querySelectorAll(".dq-duplicate").forEach(el => el.classList.remove("dq-duplicate"));
     body.querySelectorAll(".dq-target").forEach(el => el.classList.remove("dq-target"));
     const rows = $.makeArray(json.DT_rows_current);
-    function cell(item) {
+    // Column zero denotes a whole-row finding, even if some columns are hidden.
+    function previewNode(item) {
       const row = rows.indexOf(item.row), col = columns.indexOf(item.column);
+      if (row >= 0 && item.column === 0) return preview.row(row).node();
       if (row >= 0 && col >= 0) return preview.cell(row, col).node();
     }
     for (const flag of flags) {
-      const td = cell(flag);
-      if (td) td.appendChild(warning(flag));
+      const node = previewNode(flag);
+      if (!node) continue;
+      if (flag.column === 0) {
+        node.classList.add("dq-duplicate");
+        node.cells[0].prepend(warning(flag));
+      } else node.appendChild(warning(flag));
     }
-    if (!target || !columns.includes(target.column)) return;
-    const td = cell(target);
-    if (td) {
-      td.classList.add("dq-target");
+    if (!target || (target.column !== 0 && !columns.includes(target.column))) return;
+    const node = previewNode(target);
+    if (node) {
+      node.classList.add("dq-target");
       if (pending) {
         pending = false;
-        requestAnimationFrame(() => td.scrollIntoView({ block: "center", inline: "center" }));
+        requestAnimationFrame(() => node.scrollIntoView({ block: "center", inline: "center" }));
       }
     } else if (pending) {
       const index = $.makeArray(json.DT_rows_all).indexOf(target.row);
